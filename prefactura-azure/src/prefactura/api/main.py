@@ -1,0 +1,8 @@
+from fastapi import FastAPI
+
+from prefactura.api.azure_mca.router import router as azure_mca_router
+from prefactura.api.azure_pf.router import router as azure_pf_router
+
+app = FastAPI(title="Prefactura API")
+app.include_router(azure_pf_router, prefix="/api/v1", tags=["Prefactura Azure"])
+app.include_router(azure_mca_router, prefix="/api/v1")

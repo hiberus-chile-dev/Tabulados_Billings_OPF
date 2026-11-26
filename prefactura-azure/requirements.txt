@@ -1,0 +1,16 @@
+pandas>=2.2
+openpyxl>=3.1
+xlsxwriter>=3.2
+sqlalchemy>=2.0
+alembic>=1.13
+pymysql>=1.1
+cryptography>=42
+pydantic>=2.6
+python-dotenv>=1.0
+typer>=0.12
+pytest>=8.0
+# Pantalla de carga (paso 7):
+# streamlit>=1.35
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
