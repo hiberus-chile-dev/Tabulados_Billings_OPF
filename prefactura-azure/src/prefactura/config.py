@@ -16,3 +16,8 @@ if not DATABASE_URL.startswith("mysql+pymysql://"):
     )
 
 DEFAULT_PCT_GANANCIA = os.getenv("PCT_GANANCIA_DEFECTO", "7.20")
+HUAWEI_TFC_DEFAULT_MARGIN_PCT = os.getenv("HUAWEI_TFC_DEFAULT_MARGIN_PCT", "0.20")
+HUAWEI_TFC_DEFAULT_MARGIN_OVERRIDES = os.getenv(
+    "HUAWEI_TFC_DEFAULT_MARGIN_OVERRIDES",
+    '{"Sendero": 0.10}',
+)

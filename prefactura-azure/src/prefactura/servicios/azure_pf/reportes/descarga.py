@@ -4,7 +4,7 @@ import tempfile
 from sqlalchemy import select
 
 from prefactura.config import DATABASE_URL
-from prefactura.db.models import Periodo, Proyecto
+from prefactura.servicios.azure_pf.models import Periodo, Proyecto
 from prefactura.db.session import build_engine, session_scope
 from prefactura.servicios.azure_pf.reportes.excel import export_period
 

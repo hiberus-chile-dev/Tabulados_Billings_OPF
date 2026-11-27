@@ -7,7 +7,7 @@ import pandas as pd
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from prefactura.db.models import Cliente, LineaPrefactura, Periodo, Proyecto, ReglaExclusion
+from prefactura.servicios.azure_pf.models import Cliente, LineaPrefactura, Periodo, Proyecto, ReglaExclusion
 from prefactura.servicios.azure_pf.ingesta.esquema import (
     COLUMNAS_ORIGEN,
     DATE_FIELDS,

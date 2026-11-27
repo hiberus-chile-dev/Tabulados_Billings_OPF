@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = (
     "mysql+pymysql://test:test@localhost:3306/BillingOPF?charset=utf8mb4"
 )
 
-from prefactura.db import models  # noqa: F401
+from prefactura.servicios.azure_pf import models  # noqa: F401
 from prefactura.db.base import Base
 from prefactura.db.session import build_engine, session_scope
 

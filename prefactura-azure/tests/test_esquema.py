@@ -5,7 +5,7 @@ from pathlib import Path
 
 from sqlalchemy import BigInteger, Date, Numeric, String, Text, inspect, select
 
-from prefactura.db.models import LineaPrefactura
+from prefactura.servicios.azure_pf.models import LineaPrefactura
 from prefactura.servicios.azure_pf.ingesta.esquema import (
     COLUMNAS_ORIGEN,
     DATE_FIELDS,

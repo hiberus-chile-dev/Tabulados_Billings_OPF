@@ -16,7 +16,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .base import Base
+from prefactura.db.base import Base
 from prefactura.servicios.azure_pf.ingesta.esquema import (
     COLUMNAS_ORIGEN,
     DATE_FIELDS,

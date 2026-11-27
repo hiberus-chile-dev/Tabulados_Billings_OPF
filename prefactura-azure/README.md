@@ -62,8 +62,57 @@ POST /api/v1/mca/process
 ```
 
 Por ahora responde con `status: "not_implemented"` y no procesa archivos ni
-accede a la base de datos. Ambos endpoints se publican en el mismo Swagger:
-`http://127.0.0.1:8001/docs` en producción (o el puerto local configurado).
+accede a la base de datos. Los endpoints de Azure, MCA y Huawei se publican en
+el mismo Swagger: `http://127.0.0.1:8001/docs` en producción (o el puerto local
+configurado).
+
+La carga Huawei Cloud / Telefónica Chile está disponible en:
+
+```http
+POST /api/v1/huawei-telefonica/process
+Content-Type: multipart/form-data
+
+file=<archivo .xlsx>
+year=2026
+month=10
+default_margin_pct=0.20             # opcional; fracción
+margin_overrides={"Sendero":0.10}   # opcional; JSON
+```
+
+El margen predeterminado de Huawei es 20 % y el override inicial de `Sendero`
+es 10 %. Se pueden configurar con `HUAWEI_TFC_DEFAULT_MARGIN_PCT` y
+`HUAWEI_TFC_DEFAULT_MARGIN_OVERRIDES` en `.env`; parámetros enviados al endpoint
+se aplican solo al período solicitado. El proceso valida hoja, columnas,
+Billing Cycle y reconciliaciones antes del commit; si el período ya existe se
+reemplaza dentro de la misma transacción. Los errores de archivo y parámetros
+responden HTTP 422. Esta carga escribe únicamente en tablas `huawei-tfc-*`.
+
+Consultas y descarga del reporte anual:
+
+```http
+GET /api/v1/huawei-telefonica/period/2026/10
+GET /api/v1/huawei-telefonica/report?year=2026
+GET /api/v1/huawei-telefonica/report?year=2026&include_detail=true
+```
+
+La consulta de período devuelve totales, resumen por cuenta y reconciliación
+del detalle. La descarga anual incluye `Resumen HUAWEI`, `Resumen Mensual`,
+`Acumulado por cuenta` y `Parámetros`; `Bill Details` se agrega solo con
+`include_detail=true`. Los meses sin datos quedan vacíos, y totales/márgenes
+del libro se calculan con fórmulas. Si no existen datos se responde HTTP 404;
+una inconsistencia en la reconciliación de detalle responde HTTP 409.
+
+Ejemplo PowerShell para probar la carga:
+
+```powershell
+curl.exe -i -X POST "http://127.0.0.1:8001/api/v1/huawei-telefonica/process" `
+  -F "file=@C:\ruta\Bill_Details_OCT-2026_TELEFONICA_CHILE.xlsx" `
+  -F "year=2026" -F "month=10"
+```
+
+Las tablas Huawei deben estar creadas antes de llamar el endpoint. La migración
+aditiva `a9f2c51d7b34` y `migrations/huawei_tfc_ddl.sql` crean solo esas cuatro
+tablas; en desarrollo/pruebas úsese una copia MySQL local, no la base productiva.
 
 El código está separado por servicio para facilitar futuras integraciones:
 
@@ -72,17 +121,29 @@ src/prefactura/
 ├── api/
 │   ├── azure_pf/router.py
 │   ├── azure_mca/router.py
+│   ├── huawei_tfc/             # API Huawei Cloud / Telefónica Chile
 │   └── main.py                 # registra los routers en una sola aplicación
 └── servicios/
     ├── azure_pf/               # ingesta, carga, transformación y reportes
-    └── azure_mca/              # lógica de negocio MCA
+    ├── azure_mca/              # lógica de negocio MCA
+    └── huawei_tfc/             # modelos, validación, cálculo y persistencia
 ```
 
 `api/main.py` es el punto único de entrada; el router de cada servicio se
 mantiene en su propia carpeta. La configuración, el motor y las sesiones de
-base de datos se comparten. `db/models.py` contiene actualmente el esquema
-`azure_pf_*`; cuando otro servicio necesite persistencia propia, se añadirá su
-modelo/migración separado sin cambiar los routers existentes.
+base de datos se comparten. El esquema Huawei se mantiene separado de
+`azure_pf_*` y no cambia los routers ni la carga Azure existentes.
+
+La carga, consultas y reporte Huawei se encuentran implementados en
+`api/huawei_tfc` y `servicios/huawei_tfc`, con cuatro tablas `huawei-tfc-*`.
+La migración se validó mediante SQL offline y las pruebas de integración usan
+transacciones revertidas contra la copia MySQL local `BillingOPF`; no se aplicó
+a producción.
+
+Los modelos Azure están en `servicios/azure_pf/models.py` junto a su lógica de
+dominio. `db/` conserva solo infraestructura compartida: metadata base y
+creación de engine/sesiones; no se elimina porque la usan Azure, Huawei y
+Alembic.
 
 ## Base de datos
 
@@ -94,8 +155,9 @@ modelo/migración separado sin cambiar los routers existentes.
 - No guardes credenciales reales en el código ni en `.env.example`. El archivo
   `.env` está excluido de Git. Si la contraseña contiene caracteres reservados
   de URL, codifícalos; por ejemplo, `@` debe escribirse como `%40`.
-- Las pruebas unitarias que necesitan una base efímera siguen usando SQLite
-  en memoria; esto no afecta la configuración de desarrollo ni producción.
+- Las pruebas unitarias heredadas de Azure pueden usar SQLite en memoria;
+  las pruebas de integración Huawei requieren el `.env` con una conexión al
+  MySQL local `BillingOPF` y revierten sus cambios al terminar.
 - Las tablas de negocio usan prefijo `azure_pf_`:
   `azure_pf_proyecto`, `azure_pf_periodo`, `azure_pf_cliente`,
   `azure_pf_linea_prefactura` y `azure_pf_regla_exclusion`. La tabla de control
@@ -129,6 +191,8 @@ modelo/migración separado sin cambiar los routers existentes.
    ```env
    DATABASE_URL=mysql+pymysql://USUARIO:CLAVE@HOST:3306/BillingOPF?charset=utf8mb4
    PCT_GANANCIA_DEFECTO=7.20
+   HUAWEI_TFC_DEFAULT_MARGIN_PCT=0.20
+   HUAWEI_TFC_DEFAULT_MARGIN_OVERRIDES='{"Sendero": 0.10}'
    ```
 5. Aplica la migración inicial:
    ```powershell

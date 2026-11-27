@@ -3,7 +3,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from prefactura.db.models import LineaPrefactura, ReglaExclusion
+from prefactura.servicios.azure_pf.models import LineaPrefactura, ReglaExclusion
 from prefactura.servicios.azure_pf.transformacion.reglas import gross_up
 
 

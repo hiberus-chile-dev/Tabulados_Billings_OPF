@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from prefactura.db.models import Cliente, LineaPrefactura, Periodo, Proyecto, ReglaExclusion
+from prefactura.servicios.azure_pf.models import Cliente, LineaPrefactura, Periodo, Proyecto, ReglaExclusion
 
 
 def _proyecto(s) -> Proyecto:

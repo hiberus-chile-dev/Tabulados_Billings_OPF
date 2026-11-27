@@ -5,7 +5,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from prefactura.db.models import LineaPrefactura, Periodo
+from prefactura.servicios.azure_pf.models import LineaPrefactura, Periodo
 from prefactura.servicios.azure_pf.ingesta.esquema import COLUMNAS_ORIGEN
 from prefactura.servicios.azure_pf.reportes.resumen import (
     period_totals,
