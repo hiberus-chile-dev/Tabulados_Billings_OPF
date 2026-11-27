@@ -15,7 +15,9 @@ en `dataExample/inputAzure.xlsx` y `dataExample/outputAzure.xlsx`.
 - No reemplazar ni descartar cambios de trabajo existentes sin confirmación.
 
 ## Reglas de negocio conocidas
+Se divide en un proceso de exportación de 4 archivos.
 
+### Archivo 1 - Prefactura Azure General
 - La fuente original tiene 47 columnas de Azure (`A:AU`) y puede incluir una
   columna adicional sin encabezado.
 - La identidad del cliente es `CustomerId`; `CustomerName` se conserva como
@@ -33,6 +35,12 @@ en `dataExample/inputAzure.xlsx` y `dataExample/outputAzure.xlsx`.
   deben convertirse explícitamente a su valor numérico antes de agregarlos.
 - Los meses sin tabulado manual deben calcularse desde las líneas persistidas,
   sin copiar valores fijos.
+
+### Archivo 2 - Prefactura Azure MCA
+
+### Archivo 3 – Huawei Cloud / Telefónica Chile (Bill Details)
+
+### Archivo 4
 
 ## Arquitectura objetivo
 
