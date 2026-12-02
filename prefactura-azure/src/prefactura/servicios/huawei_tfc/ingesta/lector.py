@@ -92,18 +92,32 @@ def read_huawei_workbook(source: BinaryIO) -> HuaweiWorkbook:
         raise HuaweiValidationError("El archivo no es un libro Excel .xlsx válido.") from exc
 
     try:
-        if "Bill Details" not in workbook.sheetnames:
-            raise HuaweiValidationError("El archivo debe contener la hoja 'Bill Details'.")
+        candidates = []
+        for worksheet in workbook.worksheets:
+            rows = worksheet.iter_rows(values_only=True)
+            raw_headers = next(rows, None)
+            if raw_headers is None:
+                continue
+            headers = tuple(
+                str(value).strip() if value is not None else ""
+                for value in raw_headers
+            )
+            if REQUIRED_COLUMNS.issubset(headers):
+                candidates.append((worksheet.title, headers, rows))
 
-        worksheet = workbook["Bill Details"]
-        rows = worksheet.iter_rows(values_only=True)
-        raw_headers = next(rows, None)
-        if raw_headers is None:
-            raise HuaweiValidationError("La hoja 'Bill Details' está vacía.")
-        headers = tuple(
-            str(value).strip() if value is not None else ""
-            for value in raw_headers
-        )
+        if not candidates:
+            raise HuaweiValidationError(
+                "No se encontró una hoja con los encabezados requeridos de Huawei. "
+                f"Hojas disponibles: {', '.join(workbook.sheetnames)}."
+            )
+        if len(candidates) > 1:
+            names = ", ".join(candidate[0] for candidate in candidates)
+            raise HuaweiValidationError(
+                "Se encontraron varias hojas con los encabezados de datos Huawei: "
+                f"{names}. Deja una sola hoja de origen."
+            )
+
+        sheet_name, headers, rows = candidates[0]
         non_empty_headers = [header for header in headers if header]
         duplicates = sorted(
             header for header in set(non_empty_headers)
@@ -116,7 +130,7 @@ def read_huawei_workbook(source: BinaryIO) -> HuaweiWorkbook:
         missing = sorted(REQUIRED_COLUMNS - set(headers))
         if missing:
             raise HuaweiValidationError(
-                f"Faltan columnas requeridas en 'Bill Details': {', '.join(missing)}."
+                f"Faltan columnas requeridas en '{sheet_name}': {', '.join(missing)}."
             )
 
         input_rows: list[HuaweiInputRow] = []
@@ -139,7 +153,9 @@ def read_huawei_workbook(source: BinaryIO) -> HuaweiWorkbook:
             input_rows.append(HuaweiInputRow(row_number=row_number, values=values))
 
         if not input_rows:
-            raise HuaweiValidationError("La hoja 'Bill Details' no contiene filas de datos.")
+            raise HuaweiValidationError(
+                f"La hoja '{sheet_name}' no contiene filas de datos."
+            )
         if len(cycles) != 1:
             raise HuaweiValidationError(
                 "Billing Cycle debe ser único en todo el archivo; se encontraron: "

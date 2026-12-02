@@ -14,7 +14,7 @@ from prefactura.servicios.azure_pf.ingesta.esquema import (
     DECIMAL_FIELDS,
     INTEGER_FIELDS,
 )
-from prefactura.servicios.azure_pf.ingesta.lector import read_excel
+from prefactura.servicios.azure_pf.ingesta.lector import read_source
 
 
 def _file_hash(path: Path) -> str:
@@ -53,7 +53,7 @@ def load_period(
     excluded_customer_ids: list[str] | None = None,
 ) -> Periodo:
     source = Path(path)
-    frame = read_excel(source)
+    frame = read_source(source)
     project = session.scalar(select(Proyecto).where(Proyecto.codigo == "azure_general"))
     if project is None:
         project = Proyecto(codigo="azure_general", nombre="Prefactura Azure General")
@@ -74,7 +74,8 @@ def load_period(
     period.hash_archivo = _file_hash(source)
     period.fecha_carga = datetime.utcnow()
     customer_cache: dict[str, Cliente] = {}
-    for row_number, row in enumerate(frame.to_dict("records"), start=2):
+    for source_index, row in frame.iterrows():
+        row_number = int(source_index) + 2
         customer_id = str(row["CustomerId"])
         customer = customer_cache.get(customer_id) or session.scalar(
             select(Cliente).where(Cliente.proyecto_id == project.id, Cliente.customer_id == customer_id)

@@ -34,13 +34,22 @@ prefactura cargar dataExample/inputAzure.xlsx 2026 11 --porcentaje 7.20
 Se puede usar `--porcentaje 7,20`. Por defecto, cada carga regenera
 `output/reporte_<año>.xlsx` con los períodos cargados de ese año.
 
-La API recibe el Excel como multipart upload:
+La API recibe el Excel o CSV como multipart upload. Para el nuevo CSV de
+reconciliación Azure, la ingesta conserva solo las filas cuyo `ProductId`
+comienza con `DZH`; los Excel existentes mantienen el comportamiento previo:
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/process \
   -F "file=@dataExample/inputAzure.xlsx" \
   -F "year=2026" -F "month=11" -F "percentage=7.20"
 ```
+
+El CSV debe estar separado por comas y contener las columnas Azure requeridas.
+Los importes y cantidades se leen como decimales exactos; las fechas se aceptan
+como `dd-mm-yyyy` o ISO 8601. Se admiten los encabezados estándar
+`ChargeStartDate`/`ChargeEndDate` y sus alias `ChangeStartDate`/`ChangeEndDate`.
+El ejemplo `dataExample/G196225807_BilledInvoiceRecon_c000.csv` contiene 1.524
+filas, de las cuales 864 cumplen el filtro `ProductId` `DZH`.
 
 Para descargar el reporte acumulado del año, con un resumen y una hoja de
 detalle por cada mes cargado:
@@ -82,10 +91,18 @@ margin_overrides={"Sendero":0.10}   # opcional; JSON
 El margen predeterminado de Huawei es 20 % y el override inicial de `Sendero`
 es 10 %. Se pueden configurar con `HUAWEI_TFC_DEFAULT_MARGIN_PCT` y
 `HUAWEI_TFC_DEFAULT_MARGIN_OVERRIDES` en `.env`; parámetros enviados al endpoint
-se aplican solo al período solicitado. El proceso valida hoja, columnas,
-Billing Cycle y reconciliaciones antes del commit; si el período ya existe se
-reemplaza dentro de la misma transacción. Los errores de archivo y parámetros
-responden HTTP 422. Esta carga escribe únicamente en tablas `huawei-tfc-*`.
+se aplican solo al período solicitado. La hoja de datos se detecta por sus
+encabezados, por lo que el nombre del archivo y de la sheet puede variar.
+`Hiberus sin forumla` se ignora y `hiberus` se recalcula por fila desde
+`Pre-tax Amount(USD)` con el margen correspondiente; las fórmulas del archivo
+no se usan como fuente. Se aceptan fechas de Excel, ISO y fechas del proveedor
+con zona horaria; el detalle las exporta como `dd-mm-yyyy`. Unit Price y Total
+Usage (Pricing Unit) se procesan con decimales exactos.
+
+El proceso valida columnas, Billing Cycle y reconciliaciones antes del commit;
+si el período ya existe se reemplaza dentro de la misma transacción. Los
+errores de archivo y parámetros responden HTTP 422. Esta carga escribe
+únicamente en tablas `huawei-tfc-*`.
 
 Consultas y descarga del reporte anual:
 
@@ -96,11 +113,14 @@ GET /api/v1/huawei-telefonica/report?year=2026&include_detail=true
 ```
 
 La consulta de período devuelve totales, resumen por cuenta y reconciliación
-del detalle. La descarga anual incluye `Resumen HUAWEI`, `Resumen Mensual`,
-`Acumulado por cuenta` y `Parámetros`; `Bill Details` se agrega solo con
-`include_detail=true`. Los meses sin datos quedan vacíos, y totales/márgenes
-del libro se calculan con fórmulas. Si no existen datos se responde HTTP 404;
-una inconsistencia en la reconciliación de detalle responde HTTP 409.
+del detalle. La descarga anual contiene, en este orden, `Resumen Huawei`
+(ingresos, costos y margen por mes, en columnas) y `Resumen mensual` (detalle
+mensual por cuenta). `Bill Details` se agrega solo con `include_detail=true` y
+reúne en una sola hoja los detalles de todos los períodos cargados para ese
+año, identificados por su período. Los meses sin datos quedan vacíos, y los
+totales/márgenes del libro se calculan con fórmulas. Si no existen datos se
+responde HTTP 404; una inconsistencia en la reconciliación de detalle responde
+HTTP 409.
 
 Ejemplo PowerShell para probar la carga:
 

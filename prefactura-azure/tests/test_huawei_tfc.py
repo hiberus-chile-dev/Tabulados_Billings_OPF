@@ -17,6 +17,7 @@ from prefactura.servicios.huawei_tfc.ingesta.lector import (
     HuaweiValidationError,
     read_huawei_workbook,
 )
+from prefactura.servicios.huawei_tfc.calculo import calculate_workbook
 from prefactura.servicios.huawei_tfc.models import (
     HuaweiBillDetail,
     HuaweiBillingPeriod,
@@ -59,6 +60,7 @@ HEADERS = [
     "Hiberus sin forumla",
     "hiberus",
     "Resource Type  ",
+    "Total Usage (Pricing Unit)",
 ]
 
 
@@ -66,11 +68,12 @@ def _workbook_bytes(
     *,
     cycle: str = "2099-10",
     include_required: bool = True,
+    sheet_name: str = "Bill Details",
     extra_rows: list[list[object]] | None = None,
 ) -> BytesIO:
     workbook = Workbook()
     worksheet = workbook.active
-    worksheet.title = "Bill Details"
+    worksheet.title = sheet_name
     headers = HEADERS if include_required else [
         header for header in HEADERS if header != "Billing Cycle"
     ]
@@ -81,13 +84,13 @@ def _workbook_bytes(
                 cycle, "cust-sendero", "Sendero", "Partner", "Cloud", "Compute",
                 "prod-1", "Usage", 100, 10, 90, "Reseller", "25%", 90, 9, 99,
                 "10/01/2099 00:00:00 GMT+08:00", "10/31/2099 00:00:00 GMT+08:00",
-                "0.0040000000", "17", "hours", "region-a", 123, 456, "resource-x",
+                "0.0040000000", "17", "hours", "region-a", 123, 456, "resource-x", "17.25",
             ],
             [
                 cycle, "cust-general", "General", "Partner", "Cloud", "Storage",
                 "prod-2", "Usage", 80, 0, 80, "Reseller", "10%", 80, 8, 88,
                 "10/01/2099 00:00:00 GMT+08:00", "10/31/2099 00:00:00 GMT+08:00",
-                "0.0810000000", "992", "GB", "region-b", 789, 101, "resource-y",
+                "0.0810000000", "992", "GB", "region-b", 789, 101, "resource-y", "992",
             ],
         ]
     for row in extra_rows:
@@ -127,13 +130,55 @@ def test_lector_normaliza_encabezados_y_ignora_filas_vacias():
     workbook = read_huawei_workbook(_workbook_bytes())
     assert workbook.billing_cycle == "2099-10"
     assert len(workbook.rows) == 2
-    assert workbook.headers[-1] == "Resource Type"
+    assert "Resource Type" in workbook.headers
     assert workbook.rows[0].values["Resource Type"] == "resource-x"
 
 
+def test_lector_detecta_hoja_de_datos_con_nombre_variable():
+    workbook = read_huawei_workbook(
+        _workbook_bytes(sheet_name="Export proveedor octubre")
+    )
+    assert workbook.billing_cycle == "2099-10"
+    assert len(workbook.rows) == 2
+
+
+def test_lector_rechaza_varias_hojas_candidatas():
+    source = _workbook_bytes(sheet_name="Bill Detail")
+    workbook = load_workbook(source)
+    duplicate = workbook.copy_worksheet(workbook["Bill Detail"])
+    duplicate.title = "Data Export"
+    duplicated_source = BytesIO()
+    workbook.save(duplicated_source)
+    workbook.close()
+    duplicated_source.seek(0)
+
+    with pytest.raises(HuaweiValidationError, match="varias hojas"):
+        read_huawei_workbook(duplicated_source)
+
+
 def test_lector_rechaza_columnas_requeridas_ausentes():
-    with pytest.raises(HuaweiValidationError, match="Faltan columnas requeridas"):
+    with pytest.raises(HuaweiValidationError, match="No se encontró una hoja"):
         read_huawei_workbook(_workbook_bytes(include_required=False))
+
+
+def test_calculo_recalcula_hiberus_y_normaliza_decimales_y_fechas():
+    workbook = read_huawei_workbook(_workbook_bytes())
+    calculation = calculate_workbook(
+        workbook.rows,
+        workbook.headers,
+        Decimal("0.20"),
+        {"Sendero": Decimal("0.10")},
+    )
+
+    sendero = calculation.details[0].values
+    general = calculation.details[1].values
+    assert sendero["ingreso_usd"] == Decimal("100")
+    assert sendero["margin_pct_applied"] == Decimal("0.10")
+    assert sendero["extra_json"]["Total Usage (Pricing Unit)"] == "17.25"
+    assert sendero["start_time_raw"] == "01-10-2099"
+    assert sendero["end_time_raw"] == "31-10-2099"
+    assert general["ingreso_usd"] == Decimal("100")
+    assert general["margin_pct_applied"] == Decimal("0.20")
 
 
 def test_lector_rechaza_varios_billing_cycles():
@@ -311,48 +356,80 @@ def test_consultas_anuales_y_reporte_excel(mysql_transaction, tmp_path):
         2099,
         10,
     )
+    process_huawei_file(
+        session,
+        _workbook_bytes(cycle="2099-11"),
+        "Bill_Details_NOV-2099.xlsx",
+        2099,
+        11,
+    )
 
     monthly = get_annual_monthly_series(session, 2099)
     assert len(monthly) == 12
     assert monthly[0]["period"] is None
     assert monthly[9]["period"] == "2099-10"
+    assert monthly[10]["period"] == "2099-11"
     assert monthly[9]["ingresos_usd"] == Decimal("200")
 
     accounts = get_annual_account_summary(session, 2099)
     assert [row["account_name"] for row in accounts] == ["General", "Sendero"]
     sendero = next(row for row in accounts if row["account_name"] == "Sendero")
-    assert sendero["months_with_data"] == [10]
-    assert sendero["ingresos_usd"] == Decimal("100")
+    assert sendero["months_with_data"] == [10, 11]
+    assert sendero["ingresos_usd"] == Decimal("200")
 
     reconciliation = reconcile_annual_periods(session, 2099)
-    assert len(reconciliation) == 1
-    assert reconciliation[0]["status"] == "ok"
+    assert len(reconciliation) == 2
+    assert all(item["status"] == "ok" for item in reconciliation)
 
     summary_path = tmp_path / "summary.xlsx"
     export_annual_report(session, 2099, summary_path)
     summary_workbook = load_workbook(summary_path, data_only=False)
     assert summary_workbook.sheetnames == [
-        "Resumen HUAWEI",
-        "Resumen Mensual",
-        "Acumulado por cuenta",
-        "Parámetros",
+        "Resumen Huawei",
+        "Resumen mensual",
     ]
-    assert summary_workbook["Resumen HUAWEI"]["D11"].value == 200
-    assert summary_workbook["Resumen HUAWEI"]["D2"].value is None
-    assert summary_workbook["Resumen HUAWEI"]["F11"].value.startswith("=")
-    assert summary_workbook["Resumen Mensual"]["C2"].value is None
-    assert summary_workbook["Resumen Mensual"]["V2"].value == 80
-    assert summary_workbook["Resumen Mensual"]["AA2"].value.startswith("=SUM(C2,E2")
-    assert summary_workbook["Resumen Mensual"]["AA2"].value.endswith(",Y2)")
-    assert summary_workbook["Resumen Mensual"]["AB2"].value.startswith("=SUM(D2,F2")
-    assert summary_workbook["Resumen Mensual"]["AB2"].value.endswith(",Z2)")
+    assert summary_workbook["Resumen Huawei"]["C2"].value is None
+    assert summary_workbook["Resumen Huawei"]["L2"].value == 200
+    assert summary_workbook["Resumen Huawei"]["L3"].value == 170
+    assert summary_workbook["Resumen Huawei"]["L4"].value.startswith("=IFERROR(")
+    assert summary_workbook["Resumen Huawei"]["O2"].value == "=SUM(C2:N2)"
+    assert summary_workbook["Resumen Huawei"]["O3"].value == "=SUM(C3:N3)"
+    assert summary_workbook["Resumen Huawei"]["O4"].value.startswith("=IFERROR(")
+    monthly_sheet = summary_workbook["Resumen mensual"]
+    assert monthly_sheet["V2"].value == 80
+    assert monthly_sheet["V3"].value == 90
+    assert monthly_sheet["X3"].value == 90
+    assert monthly_sheet["AA2"].value.startswith("=SUM(C2,E2")
+    assert monthly_sheet["AA2"].value.endswith(",Y2)")
+    assert monthly_sheet["AB2"].value.startswith("=SUM(D2,F2")
+    assert monthly_sheet["AB2"].value.endswith(",Z2)")
+    assert monthly_sheet["U2"].fill.fgColor.rgb != monthly_sheet["V2"].fill.fgColor.rgb
+    assert monthly_sheet["AA2"].font.bold is True
+    assert monthly_sheet["AA2"].fill.fgColor.rgb != monthly_sheet["U2"].fill.fgColor.rgb
+    assert monthly_sheet["AA4"].font.bold is True
     summary_workbook.close()
 
     detail_path = tmp_path / "with-details.xlsx"
     export_annual_report(session, 2099, detail_path, include_detail=True)
     detail_workbook = load_workbook(detail_path, data_only=False, read_only=True)
-    assert "Bill Details" in detail_workbook.sheetnames
-    assert detail_workbook["Bill Details"].max_row == 3
+    assert detail_workbook.sheetnames == [
+        "Resumen Huawei",
+        "Resumen mensual",
+        "Bill Details",
+    ]
+    assert detail_workbook["Bill Details"].max_row == 5
+    assert detail_workbook["Bill Details"]["A2"].value == "2099-10"
+    assert detail_workbook["Bill Details"]["V2"].value == 100
+    assert detail_workbook["Bill Details"]["W2"].value == "01-10-2099"
+    assert detail_workbook["Bill Details"]["X2"].value == "31-10-2099"
+    detail_headers = [
+        cell.value for cell in detail_workbook["Bill Details"][1]
+    ]
+    total_usage_column = detail_headers.index("Total Usage (Pricing Unit)") + 1
+    assert detail_workbook["Bill Details"].cell(
+        row=2, column=total_usage_column
+    ).value == 17.25
+    assert detail_workbook["Bill Details"]["A4"].value == "2099-11"
     detail_workbook.close()
 
 
@@ -413,6 +490,6 @@ def test_reporte_con_periodo_historico_sin_resumen_por_cuenta(
     report_path = tmp_path / "without-account-summaries.xlsx"
     export_annual_report(session, 2099, report_path)
     workbook = load_workbook(report_path, data_only=False)
-    assert workbook["Resumen Mensual"]["AA2"].value == "=0"
-    assert workbook["Acumulado por cuenta"]["C2"].value == "=0"
+    assert workbook.sheetnames == ["Resumen Huawei", "Resumen mensual"]
+    assert workbook["Resumen mensual"]["AA2"].value == "=0"
     workbook.close()

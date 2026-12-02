@@ -20,10 +20,11 @@ def cargar(
     salida: Path | None = None,
     porcentaje: str = DEFAULT_PCT_GANANCIA,
 ):
-    """Carga un período y genera su tabulado.
+    """Carga un período desde Excel o CSV y genera su tabulado.
 
-    ARCHIVO es la ruta del Excel de entrada. PORCENTAJE usa formato humano:
-    7.20 o 7,20 representa 7,20%%.
+    ARCHIVO es la ruta del Excel/CSV de entrada. Los CSV conservan solo las
+    filas con ProductId iniciado en DZH. PORCENTAJE usa formato humano: 7.20
+    o 7,20 representa 7,20%%.
     """
     pct_fraction = parse_percentage(porcentaje)
     if salida is None:

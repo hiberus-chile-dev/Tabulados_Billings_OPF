@@ -1,5 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal, localcontext
 from typing import Any
 
@@ -130,10 +131,19 @@ def calculate_workbook(
             usage = parse_decimal(
                 values.get("Usage"), item.row_number, "Usage", required=False
             )
+            total_usage = parse_decimal(
+                values.get("Total Usage (Pricing Unit)"),
+                item.row_number,
+                "Total Usage (Pricing Unit)",
+                required=False,
+            )
             discount = parse_settlement_discount(
                 values.get("Settlement Discount"), item.row_number
             )
             income = cost / (Decimal("1") - margin)
+            extra_values = dict(values)
+            if "Total Usage (Pricing Unit)" in headers:
+                extra_values["Total Usage (Pricing Unit)"] = total_usage
 
             account = account_totals.setdefault(
                 account_name,
@@ -175,9 +185,13 @@ def calculate_workbook(
                         "amount_due_usd": amount_due,
                         "margin_pct_applied": margin,
                         "ingreso_usd": income,
-                        "start_time_raw": _optional_text(values.get("Start Time")),
-                        "end_time_raw": _optional_text(values.get("End Time")),
-                        "extra_json": to_extra_json(headers, values),
+                        "start_time_raw": _format_date(
+                            values.get("Start Time"), item.row_number, "Start Time"
+                        ),
+                        "end_time_raw": _format_date(
+                            values.get("End Time"), item.row_number, "End Time"
+                        ),
+                        "extra_json": to_extra_json(headers, extra_values),
                     },
                 )
             )
@@ -212,6 +226,32 @@ def _optional_text(value: Any) -> str | None:
         return None
     text = str(value)
     return text if text else None
+
+
+def _format_date(value: Any, row_number: int, column: str) -> str | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, datetime):
+        parsed = value.date()
+    elif isinstance(value, date):
+        parsed = value
+    else:
+        text = str(value).strip()
+        try:
+            if "/" in text[:10]:
+                parsed = datetime.strptime(text[:10], "%m/%d/%Y").date()
+            elif len(text) >= 10 and text[2:3] == "-" and text[5:6] == "-":
+                parsed = datetime.strptime(text[:10], "%d-%m-%Y").date()
+            else:
+                parsed = datetime.fromisoformat(
+                    text.replace("Z", "+00:00").split(" GMT", 1)[0]
+                ).date()
+        except ValueError as exc:
+            raise HuaweiValidationError(
+                f"Fila {row_number}: '{column}' debe ser una fecha válida "
+                "y se exportará como dd-mm-yyyy."
+            ) from exc
+    return parsed.strftime("%d-%m-%Y")
 
 
 def _required_decimal(value: Any, row_number: int, column: str) -> Decimal:
