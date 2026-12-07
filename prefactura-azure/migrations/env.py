@@ -6,6 +6,7 @@ from sqlalchemy import pool
 from alembic import context
 from prefactura.config import DATABASE_URL
 from prefactura.db.base import Base
+from prefactura.servicios.azure_mca import models as azure_mca_models  # noqa: F401
 from prefactura.servicios.azure_pf import models  # noqa: F401
 from prefactura.servicios.huawei_tfc import models as huawei_tfc_models  # noqa: F401
 

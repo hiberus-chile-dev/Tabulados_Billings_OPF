@@ -13,6 +13,16 @@ Memoria del proyecto. Maximo 50 lineas: resume o elimina lo que ya no aporte.
   dd-mm-yyyy al exportar y recalcula hiberus con 20 % por defecto y overrides.
 - El reporte anual Huawei contiene `Resumen Huawei` y `Resumen mensual`;
   `Bill Details` sigue opcional con `include_detail=true`.
+- MCA: solo generar el primer tabulado de `Reporte` (filas 1-7); no utilizar
+  la hoja HEM. Sumar la columna `CHARGES/CREDITS` por encabezado; importes
+  textuales USD usan punto de miles y coma decimal. Gross-up = consumo /
+  (1 - pct_cargo), por período, 3 % predeterminado. Modelos y migración MCA
+  crean `azure_mca_periodo` y `azure_mca_detalle`. Hoja Reporte filas 1-7,
+  tasa mensual visible en fila 6; hoja Acumulado suma progresivamente y Datos
+  reúne filas fuente anuales con Periodo YYYY-MM. Datos se persiste en JSON
+  por detalle; los registros históricos sin JSON requieren reingestar archivos
+  mensuales (reporte devuelve 409). En hojas read_only leer secuencialmente con
+  iter_rows; worksheet.cell repetido provocaba cargas lentas.
 
 ## Decisiones (y por qué)
 - El filtro DZH es específico del CSV nuevo para conservar el comportamiento

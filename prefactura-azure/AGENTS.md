@@ -61,6 +61,79 @@ Se divide en un proceso de exportación de 4 archivos.
   sin copiar valores fijos.
 
 ### Archivo 2 - Prefactura Azure MCA
+- El archivo de referencia `dataExample/Prefactura Azure MCA 2026.xlsx` sirve
+  para el formato del entregable. La hoja `Reporte` es la plantilla del
+  resultado; generar únicamente su primer tabulado, filas 1 a 7. Omitir las
+  secciones inferiores del reporte y no leer, importar ni usar la hoja `HEM`:
+  el usuario confirma que ya no se utiliza.
+- La fuente operativa es el XLSX mensual que se carga al proceso. El endpoint
+  debe recibir el archivo, año, mes y porcentaje de cargo opcional. El período
+  se toma de año/mes indicados en la solicitud, no del nombre de archivo ni de
+  nombres de hojas inconsistentes. Validar que el libro contenga la hoja de
+  datos mensual con encabezados reconocibles; rechazar archivos sin una
+  columna de cargos identificable, con varias hojas candidatas ambiguas o sin
+  filas utilizables. Los períodos de servicio de Azure pueden cruzar meses y
+  no reemplazan el año/mes declarado por el usuario.
+- El importe fuente es `CHARGES/CREDITS`; suele estar en la columna Q, pero
+  algunos archivos lo ubican en P. Detectar la columna por encabezado, no por
+  posición. Admitir encabezados en inglés `CHARGES/CREDITS` y en español
+  `CARGOS O CRÉDITOS`, incluyendo variantes con acentos dañados como
+  `CARGOS O CRÃ‰DITOS`, luego de normalizar mayúsculas, espacios y acentos.
+  No sumar `TOTAL`, `TAX`/`IMPUESTO` ni `AZURE CREDITS APPLIED` como sustituto
+  de esa columna.
+- Los importes son USD y los valores textuales usan formato español: `.` es
+  separador de miles y `,` separador decimal. Ejemplo: `1.234,56` se convierte
+  en `1234.56` antes de calcular o persistir. Las celdas Excel ya tipadas como
+  número se usan como valores numéricos; no volver a interpretar sus
+  separadores visuales como texto. Validar importes inválidos con diagnóstico
+  de hoja/fila y no convertirlos silenciosamente a cero.
+- Leer el libro en modo streaming mediante iteración secuencial de filas
+  (`iter_rows`); evitar accesos repetidos por coordenadas con `cell()` sobre
+  hojas `read_only`, porque pueden hacer que la carga quede aparentemente
+  pendiente incluso en libros de tamaño moderado.
+- Porcentaje de cargo vigente por defecto: 3 % (`0.03` como fracción). Puede
+  enviarse otro porcentaje para el período; persistir el parámetro por año/mes,
+  validarlo en `[0, 1)` y no alterar el porcentaje de períodos ya cargados al
+  procesar otro mes.
+- Cálculo del primer tabulado: fila 7, `Pago por uso AZURE USD`, es la suma
+  mensual de `CHARGES/CREDITS` en USD. Fila 5 aplica gross-up:
+  `importe_fila_7 / (1 - porcentaje_cargo_del_periodo)`. No copiar fórmulas,
+  montos fijos ni ajustes manuales del libro de muestra. La salida anual debe
+  mostrar los meses del año en orden, conservando el primer tabulado de
+  `Reporte` en filas 1 a 7; no incluir períodos de otros años. Usar la fila 6,
+  que está vacía en la plantilla, para mostrar el porcentaje efectivamente
+  aplicado a cada mes. La columna de total anual suma los importes mensuales
+  de las filas calculadas; la celda de porcentaje total no representa una tasa
+  mensual y debe quedar vacía.
+- El XLSX generado tiene la hoja `Reporte` con solo ese tabulado, una hoja
+  independiente `Acumulado` y una hoja `Datos`. `Acumulado` muestra por mes la
+  suma acumulada desde enero hasta ese mes, tanto de los cargos USD como de
+  los importes gross-up mensuales. Meses sin carga quedan vacíos en `Reporte`;
+  en `Acumulado` mantienen el acumulado anterior, sin aportar cargos nuevos.
+  `Datos` reúne todas las filas fuente de los períodos cargados en el año,
+  incorpora `Periodo` en formato `AAAA-MM` y conserva `Hoja origen` y `Fila
+  origen` junto a las columnas originales. Si algún detalle fue cargado antes
+  de persistir las celdas fuente, el endpoint de reporte responde HTTP 409 y
+  exige volver a cargar los XLSX mensuales faltantes; no presentar un dataset
+  parcial como si estuviera completo.
+- Persistencia MCA separada de `azure_pf_*`, con tablas `azure_mca_periodo`
+  (única por año/mes; porcentaje, archivo/hash, cantidad de filas y fecha de
+  carga) y `azure_mca_detalle` (FK al período, hoja y fila de origen,
+  período de servicio, tipo de transacción, moneda y valor de
+  `CHARGES/CREDITS` y `datos_origen` JSON con las celdas de cada fila fuente).
+  Reprocesar un período reemplaza sus detalles de forma atómica; la carga es
+  idempotente por año/mes. Montos USD y porcentaje se almacenan como tipo
+  flotante de doble precisión en la base de datos. El reporte anual/acumulado
+  se calcula desde los detalles persistidos; no almacenar totales manuales
+  como fuente de verdad.
+- Contrato objetivo: `POST /api/v1/mca/process` recibe `file`, `year`, `month`
+  y `charge_pct` opcional (por defecto 0.03); `GET /api/v1/mca/report?year=YYYY`
+  genera el XLSX anual con el primer tabulado, meses acumulados y dataset
+  fuente. Los errores de validación deben indicar el encabezado/fila y
+  responder con el formato de error de API establecido. La aceptación requiere
+  pruebas del parseo de separadores locales, columnas P/Q, reemplazo idempotente
+  por período, tasas distintas por mes, sumas anuales, acumulado progresivo y
+  combinación del dataset fuente por período.
 
 ### Archivo 3 – Huawei Cloud / Telefónica Chile (Bill Details)
 - Propósito: procesar un Excel Huawei mensual mediante `POST
